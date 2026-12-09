@@ -55,7 +55,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: adb logcat -c; ./gradlew --no-daemon connectedDebugAndroidTest || (echo "===== CRASH LOG ====="; adb logcat -d | grep -E -A30 "FATAL EXCEPTION|AndroidRuntime" | head -300; echo "===== TEST RESULTS ====="; find app/build -name "*.xml" -path "*androidTest-results*" -exec cat {} \; | grep -E -A25 "<failure" | head -200; exit 1)
+          script: adb logcat -c; ./gradlew --no-daemon connectedDebugAndroidTest || (echo "===== CRASH LOG ====="; adb logcat -d | grep -E -A30 "FATAL EXCEPTION|AndroidRuntime" | head -300; echo "===== TEST RESULTS ====="; find app/build -name "*.xml" -path "*androidTest-results*" -exec cat {} \; | grep -E -A400 "<failure" | head -500; exit 1)
 
   release:
     needs: [ build, test ]
