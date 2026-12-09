@@ -12,8 +12,23 @@ android {
         applicationId = "com.kartoonmaker.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        // CI sets GITHUB_RUN_NUMBER, so each GitHub build gets a higher version.
+        val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = build
+        versionName = "1.0.$build"
+        buildConfigField("String", "UPDATE_REPO", "\"prasanthrama007-sys/kartoon-maker\"")
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    // One fixed key for every build, so new versions install over old ones
+    // (and the in-app updater works). Replace with a private key before a Play Store release.
+    signingConfigs {
+        create("sideload") {
+            storeFile = file("kartoon-sideload.jks")
+            storePassword = "kartoon-sideload"
+            keyAlias = "kartoon"
+            keyPassword = "kartoon-sideload"
+        }
     }
 
     buildTypes {
@@ -21,9 +36,10 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Signed with the debug key so the release APK installs directly.
-            // Replace with your own keystore before publishing to Play Store.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("sideload")
+        }
+        debug {
+            signingConfig = signingConfigs.getByName("sideload")
         }
     }
     compileOptions {
@@ -35,6 +51,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -51,4 +68,11 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    androidTestImplementation(composeBom)
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

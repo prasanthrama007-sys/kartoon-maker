@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,8 +49,8 @@ import com.kartoonmaker.app.model.SceneObject
 import kotlin.math.abs
 import kotlin.math.floor
 
-private const val RULER_DP = 22f
-private const val ROW_DP = 30f
+private const val RULER_DP = 18f
+private const val ROW_DP = 26f
 private const val LABEL_DP = 86f
 
 /** One horizontal row of frame cells. */
@@ -72,12 +73,14 @@ private fun timeLabel(frame: Int, fps: Int): String {
 @Composable
 fun Timeline(vm: EditorVM, modifier: Modifier) {
     var cellDp by remember { mutableFloatStateOf(16f) }
+    // 0 = transport only, 1 = 3 rows, 2 = 6 rows
+    var rowsMode by remember { mutableIntStateOf(1) }
     val pr = vm.project ?: return
     @Suppress("UNUSED_VARIABLE") val r = vm.rev
     val sel = vm.selected
     Column(modifier.background(Panel)) {
         // ---- transport ----
-        Row(Modifier.fillMaxWidth().height(46.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
+        Row(Modifier.fillMaxWidth().height(40.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             SmallBtn("⏮") { vm.stop(); vm.frame = 0f }
             SmallBtn("|◀") { vm.step(-1) }
@@ -103,10 +106,12 @@ fun Timeline(vm: EditorVM, modifier: Modifier) {
             }
             SmallBtn("−s") { vm.setDurationSeconds(pr.durationFrames / pr.fps - 1) }
             SmallBtn("+s") { vm.setDurationSeconds(pr.durationFrames / pr.fps + 1) }
+            SmallBtn(if (rowsMode == 2) "▾" else "▴") { rowsMode = (rowsMode + 1) % 3 }
             SmallBtn("🔍−") { cellDp = (cellDp / 1.35f).coerceAtLeast(4f) }
             SmallBtn("🔍+") { cellDp = (cellDp * 1.35f).coerceAtMost(48f) }
         }
 
+        if (rowsMode == 0) return@Column
         val density = LocalDensity.current
         val cell = with(density) { cellDp.dp.toPx() }
         val labelW = with(density) { LABEL_DP.dp.toPx() }
@@ -145,7 +150,7 @@ fun Timeline(vm: EditorVM, modifier: Modifier) {
         // ---- rows of frame cells ----
         val rowList = rows(vm)
         val rowsH = with(density) { (rowList.size * ROW_DP).dp }
-        Box(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())) {
+        Box(Modifier.fillMaxWidth().height((ROW_DP * (if (rowsMode == 2) 6 else 3)).dp).verticalScroll(rememberScrollState())) {
             Canvas(Modifier.horizontalScroll(hs).width(totalW).height(rowsH)
                 .pointerInput(cell, rowList.size) { cellGestures(vm, cell, labelW, hs, density.density) }) {
                 @Suppress("UNUSED_VARIABLE") val rr = vm.rev

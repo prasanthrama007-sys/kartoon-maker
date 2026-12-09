@@ -55,6 +55,16 @@ sealed class ExportState {
     data class Failed(val message: String) : ExportState()
 }
 
+sealed class UpdateState {
+    data object Idle : UpdateState()
+    data object Checking : UpdateState()
+    data object UpToDate : UpdateState()
+    data class Available(val latest: com.kartoonmaker.app.data.ReleaseInfo) : UpdateState()
+    data class Downloading(val progress: Float) : UpdateState()
+    data class Ready(val apk: File) : UpdateState()
+    data class Failed(val message: String) : UpdateState()
+}
+
 class EditorVM(app: Application) : AndroidViewModel(app) {
 
     val repo = ProjectRepository(app)
@@ -98,7 +108,47 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
     private var exportJob: Job? = null
     @Volatile private var exportCancelled = false
 
-    init { refreshList() }
+    // ---------------- app updates ----------------
+    var updateState by mutableStateOf<UpdateState>(UpdateState.Idle)
+        private set
+    var releases by mutableStateOf<List<com.kartoonmaker.app.data.ReleaseInfo>>(emptyList())
+        private set
+
+    fun checkUpdates() {
+        if (updateState is UpdateState.Checking || updateState is UpdateState.Downloading) return
+        updateState = UpdateState.Checking
+        viewModelScope.launch {
+            try {
+                val list = withContext(Dispatchers.IO) { com.kartoonmaker.app.data.Updater.releases() }
+                releases = list
+                val newest = list.firstOrNull { it.apkUrl != null }
+                updateState = if (newest != null && newest.build > com.kartoonmaker.app.data.Updater.currentBuild)
+                    UpdateState.Available(newest) else UpdateState.UpToDate
+            } catch (e: Exception) {
+                updateState = UpdateState.Failed("Couldn't reach GitHub. Check your internet connection.")
+            }
+        }
+    }
+
+    fun downloadUpdate() {
+        val st = updateState as? UpdateState.Available ?: return
+        updateState = UpdateState.Downloading(0f)
+        viewModelScope.launch {
+            try {
+                val f = withContext(Dispatchers.IO) {
+                    com.kartoonmaker.app.data.Updater.download(getApplication(), st.latest) { pr -> updateState = UpdateState.Downloading(pr) }
+                }
+                updateState = UpdateState.Ready(f)
+            } catch (e: Exception) {
+                updateState = UpdateState.Failed(e.message ?: "Download failed")
+            }
+        }
+    }
+
+    init {
+        refreshList()
+        checkUpdates()
+    }
 
     val p: Project get() = project!!
     val frameInt: Int get() = frame.roundToInt()

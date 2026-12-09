@@ -55,6 +55,7 @@ fun ProjectListScreen(vm: EditorVM) {
     var creating by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<ProjectSummary?>(null) }
     var deleting by remember { mutableStateOf<ProjectSummary?>(null) }
+    var showUpdates by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize().background(Bg).padding(horizontal = 28.dp, vertical = 18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -62,8 +63,20 @@ fun ProjectListScreen(vm: EditorVM) {
                 Text("Kartoon Maker", fontSize = 28.sp, fontWeight = FontWeight.Black, color = Color.White)
                 Text("Pose characters, add voices, make cartoons", color = TextDim, fontSize = 14.sp)
             }
+            Column(horizontalAlignment = Alignment.End, modifier = Modifier.padding(end = 12.dp)) {
+                TextButton(onClick = { showUpdates = true; vm.checkUpdates() }) { Text("Updates & what's new") }
+                Text("Version ${com.kartoonmaker.app.BuildConfig.VERSION_NAME}", color = TextDim, fontSize = 11.sp)
+            }
             Button(onClick = { creating = true }) {
                 Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("New cartoon")
+            }
+        }
+        (vm.updateState as? UpdateState.Available)?.let { u ->
+            Row(Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Accent)
+                .combinedClickable(onClick = { showUpdates = true }).padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("🎉 New version 1.0.${u.latest.build} is ready", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("See what's new →", color = Color.White)
             }
         }
         Spacer(Modifier.size(16.dp))
@@ -105,6 +118,7 @@ fun ProjectListScreen(vm: EditorVM) {
         }
     }
 
+    if (showUpdates) UpdateDialog(vm) { showUpdates = false }
     if (creating) NameDialog("New cartoon", "My cartoon", onDismiss = { creating = false }) { creating = false; vm.newProject(it) }
     renaming?.let { s -> NameDialog("Rename", s.name, onDismiss = { renaming = null }) { renaming = null; vm.renameProject(s.id, it) } }
     deleting?.let { s ->
@@ -123,4 +137,62 @@ fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onOk: (Str
         text = { OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true) },
         confirmButton = { TextButton(onClick = { onOk(text.trim()) }) { Text("OK") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+}
+
+@Composable
+fun UpdateDialog(vm: EditorVM, onDismiss: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val st = vm.updateState
+    PanelDialog("Updates & what's new", onDismiss, widthDp = 620) {
+        Text("You have version ${com.kartoonmaker.app.BuildConfig.VERSION_NAME}", color = TextDim)
+        Spacer(Modifier.size(10.dp))
+        when (st) {
+            is UpdateState.Idle, is UpdateState.Checking -> Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.CircularProgressIndicator(Modifier.size(22.dp)); Spacer(Modifier.width(10.dp))
+                Text("Checking GitHub for a newer version…", color = Color.White)
+            }
+            is UpdateState.UpToDate -> Text("✅ You're on the newest version.", color = Color.White, fontWeight = FontWeight.Bold)
+            is UpdateState.Available -> {
+                Text("Version 1.0.${st.latest.build} is available (%.1f MB)".format(st.latest.apkSize / 1e6),
+                    color = Color.White, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.size(8.dp))
+                Button(onClick = { vm.downloadUpdate() }) { Text("Download & install") }
+            }
+            is UpdateState.Downloading -> {
+                Text("Downloading… ${(st.progress * 100).toInt()}%", color = Color.White)
+                Spacer(Modifier.size(8.dp))
+                androidx.compose.material3.LinearProgressIndicator(progress = { st.progress }, modifier = Modifier.fillMaxWidth())
+            }
+            is UpdateState.Ready -> {
+                Text("Download finished. Android will ask you to confirm the update; your cartoons are kept.", color = Color.White)
+                Spacer(Modifier.size(8.dp))
+                if (com.kartoonmaker.app.data.Updater.canInstall(ctx)) {
+                    Button(onClick = { com.kartoonmaker.app.data.Updater.install(ctx, st.apk) }) { Text("Install update") }
+                } else {
+                    Text("First allow Kartoon Maker to install updates, then come back and tap Install.", color = TextDim, fontSize = 13.sp)
+                    Row {
+                        Button(onClick = { com.kartoonmaker.app.data.Updater.openInstallPermissionSettings(ctx) }) { Text("Allow installs") }
+                        Spacer(Modifier.width(10.dp))
+                        TextButton(onClick = { com.kartoonmaker.app.data.Updater.install(ctx, st.apk) }) { Text("Install update") }
+                    }
+                }
+            }
+            is UpdateState.Failed -> {
+                Text(st.message, color = Color(0xFFFF8A80))
+                TextButton(onClick = { vm.checkUpdates() }) { Text("Try again") }
+            }
+        }
+        if (vm.releases.isNotEmpty()) {
+            Section("What's new")
+            for (r in vm.releases) {
+                val mine = r.build == com.kartoonmaker.app.data.Updater.currentBuild
+                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(RoundedCornerShape(10.dp))
+                    .background(if (mine) PanelHi else Bg).padding(10.dp)) {
+                    Text("Version 1.0.${r.build}" + (if (mine) "  (installed)" else "") + "  ·  ${r.date}",
+                        color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    if (r.notes.isNotBlank()) Text(r.notes, color = TextDim, fontSize = 12.sp)
+                }
+            }
+        }
+    }
 }

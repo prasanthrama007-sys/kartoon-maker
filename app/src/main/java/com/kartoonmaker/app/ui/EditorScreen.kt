@@ -41,6 +41,10 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,16 +73,16 @@ fun EditorScreen(vm: EditorVM) {
     // Toast-like messages
     LaunchedEffect(vm.message) { if (vm.message != null) { delay(2200); vm.message = null } }
 
-    Box(Modifier.fillMaxSize().background(Bg)) {
+    Box(Modifier.fillMaxSize().background(Bg).windowInsetsPadding(WindowInsets.displayCutout)) {
         Row(Modifier.fillMaxSize()) {
             LeftRail(vm, onOpen = { sheet = it })
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 TopBar(vm, onExport = { sheet = Sheet.EXPORT })
-                Stage(vm, Modifier.weight(1f).fillMaxWidth())
-                Timeline(vm, Modifier.fillMaxWidth().height(210.dp))
+                Stage(vm, Modifier.weight(1f).fillMaxWidth().testTag("stage"))
+                Timeline(vm, Modifier.fillMaxWidth())
             }
             if (vm.selected != null && !vm.playing) {
-                Inspector(vm, onEditLook = { sheet = Sheet.LOOK }, modifier = Modifier.width(236.dp).fillMaxHeight())
+                Inspector(vm, onEditLook = { sheet = Sheet.LOOK }, modifier = Modifier.width(210.dp).fillMaxHeight())
             }
         }
         vm.message?.let { msg ->
@@ -110,7 +114,7 @@ fun EditorScreen(vm: EditorVM) {
 
 @Composable
 private fun LeftRail(vm: EditorVM, onOpen: (Sheet) -> Unit) {
-    Column(Modifier.width(74.dp).fillMaxHeight().background(Panel).verticalScroll(rememberScrollState()).padding(vertical = 6.dp),
+    Column(Modifier.width(64.dp).fillMaxHeight().background(Panel).verticalScroll(rememberScrollState()).padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         RailButton("←", "Home") { vm.close() }
         Spacer(Modifier.height(6.dp))
@@ -124,16 +128,16 @@ private fun LeftRail(vm: EditorVM, onOpen: (Sheet) -> Unit) {
 
 @Composable
 private fun RailButton(icon: String, label: String, onClick: () -> Unit) {
-    Column(Modifier.width(66.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(vertical = 7.dp),
+    Column(Modifier.width(60.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick).padding(vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(icon, fontSize = 22.sp, color = Color.White)
+        Text(icon, fontSize = 19.sp, color = Color.White)
         Text(label, fontSize = 11.sp, color = TextDim)
     }
 }
 
 @Composable
 private fun TopBar(vm: EditorVM, onExport: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(48.dp).background(Panel).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(40.dp).background(Panel).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(vm.p.name, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f))
         Row(Modifier.clip(RoundedCornerShape(10.dp)).background(Bg).padding(3.dp)) {
@@ -156,7 +160,7 @@ private fun TopBar(vm: EditorVM, onExport: () -> Unit) {
 
 @Composable
 fun SmallBtn(label: String, enabled: Boolean = true, active: Boolean = false, onClick: () -> Unit) {
-    Box(Modifier.padding(2.dp).size(38.dp).clip(RoundedCornerShape(10.dp))
+    Box(Modifier.padding(2.dp).size(34.dp).clip(RoundedCornerShape(9.dp))
         .background(if (active) Accent else PanelHi)
         .clickable(enabled = enabled, onClick = onClick), contentAlignment = Alignment.Center) {
         Text(label, color = if (enabled) Color.White else Color(0x55FFFFFF), fontSize = 17.sp)

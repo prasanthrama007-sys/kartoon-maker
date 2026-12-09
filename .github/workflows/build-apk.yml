@@ -18,9 +18,9 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build debug and release APKs
+      - name: Build APKs
         run: ./gradlew --no-daemon assembleDebug assembleRelease
-      - name: Rename APKs
+      - name: Collect APKs
         run: |
           mkdir -p out
           cp app/build/outputs/apk/debug/app-debug.apk out/KartoonMaker-debug.apk
@@ -29,14 +29,52 @@ jobs:
         with:
           name: KartoonMaker-apk
           path: out/*.apk
+
+  # Runs the app on an Android emulator and clicks through the main features.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run app on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: adb logcat -c; ./gradlew --no-daemon connectedDebugAndroidTest || (echo "===== CRASH LOG ====="; adb logcat -d | grep -E -A30 "FATAL EXCEPTION|AndroidRuntime" | head -300; echo "===== TEST RESULTS ====="; find app/build -name "*.xml" -path "*androidTest-results*" -exec cat {} \; | grep -E -A25 "<failure" | head -200; exit 1)
+
+  release:
+    needs: [ build, test ]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: KartoonMaker-apk
+          path: out
+      - name: Write release notes from the commit message
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: printf '%s\n' "$MSG" | grep -v -E '^(Co-Authored-By|Claude-Session):' > notes.md
       - name: Publish release with the APK
-        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Kartoon Maker build ${{ github.run_number }}
+          name: Kartoon Maker 1.0.${{ github.run_number }}
           make_latest: true
-          body: |
-            Download **KartoonMaker.apk** below and open it on your Android phone to install.
-            (KartoonMaker-debug.apk is the same app with debugging enabled.)
+          body_path: notes.md
           files: out/*.apk
