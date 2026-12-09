@@ -80,11 +80,23 @@ class EditorSmokeTest {
         click("OK")
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Pose").fetchSemanticsNodes().isNotEmpty() }
 
-        // Pose a character by dragging on the stage, then step frames and pose again.
-        rule.onNodeWithTag("stage").performTouchInput { swipe(Offset(width * 0.35f, height * 0.55f), Offset(width * 0.42f, height * 0.4f), 300) }
+        // Select the first character through Layers, then pose: drag its front hand (IK) and body.
+        click("Layers"); click("Arjun")
+        click("◆")
+        rule.onNodeWithTag("stage").performTouchInput {
+            val base = minOf(width / 1920f, height / 1080f)
+            val left = (width - 1920f * base) / 2f
+            val top = (height - 1080f * base) / 2f
+            fun at(wx: Float, wy: Float) = Offset(left + wx * base, top + wy * base)
+            // hip of Arjun is at world (672, ~808); chest ~130 units above
+            swipe(at(672f, 700f), at(760f, 640f), 400)
+        }
         click("▶|"); click("▶|"); click("▶|")
         click("◆")
-        rule.onNodeWithTag("stage").performTouchInput { swipe(Offset(width * 0.3f, height * 0.5f), Offset(width * 0.25f, height * 0.6f), 300) }
+        click("Wave")
+        click("▶|"); click("▶|")
+        click("Walk A")
+        click("+▯"); click("−▯"); click("⧉"); click("📋"); click("〰")
         click("|◀")
 
         // Add a character and a prop, change scene.
