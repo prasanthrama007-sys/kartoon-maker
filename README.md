@@ -22,9 +22,10 @@ All characters, props, backgrounds and the icon are original artwork drawn in co
 - Projects auto-save with thumbnails; undo/redo.
 
 ## Getting the APK
-Every push to `main` builds the app with GitHub Actions. Open the **Actions** tab, pick the latest
-**Build APK** run and download the `KartoonMaker-apk` artifact. Install `KartoonMaker.apk`
-(you may need to allow "Install unknown apps").
+**Direct download:** https://github.com/prasanthrama007-sys/kartoon-maker/releases/latest/download/KartoonMaker.apk
+
+Every push to `main` builds the app with GitHub Actions and publishes it under **Releases**.
+Open the link on your phone and install `KartoonMaker.apk` (you may need to allow "Install unknown apps").
 
 The release APK is signed with the debug key so it installs directly. Before publishing on the
 Play Store, create your own keystore and update `signingConfig` in `app/build.gradle.kts`.
