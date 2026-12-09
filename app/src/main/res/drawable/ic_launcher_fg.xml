@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Original Kartoon Maker mark: a round smiling face with a clapperboard band -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFE3C2"
+        android:pathData="M54,30a24,24 0,1 1,0 48a24,24 0,1 1,0 -48z" />
+    <path android:fillColor="#FF2B1F4A"
+        android:pathData="M30,40 L78,40 L78,46 L30,46 Z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M36,40 L42,40 L39,46 L33,46 Z M50,40 L56,40 L53,46 L47,46 Z M64,40 L70,40 L67,46 L61,46 Z" />
+    <path android:fillColor="#FF2B1F4A"
+        android:pathData="M45,54a3.5,3.5 0,1 1,0 7a3.5,3.5 0,1 1,0 -7z M63,54a3.5,3.5 0,1 1,0 7a3.5,3.5 0,1 1,0 -7z" />
+    <path android:strokeColor="#FF2B1F4A" android:strokeWidth="3.5" android:strokeLineCap="round"
+        android:fillColor="#00000000"
+        android:pathData="M44,66 Q54,75 64,66" />
+</vector>
