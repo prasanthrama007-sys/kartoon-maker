@@ -75,7 +75,7 @@ fun EditorScreen(vm: EditorVM) {
             Column(Modifier.weight(1f).fillMaxHeight()) {
                 TopBar(vm, onExport = { sheet = Sheet.EXPORT })
                 Stage(vm, Modifier.weight(1f).fillMaxWidth())
-                Timeline(vm, Modifier.fillMaxWidth().height(176.dp))
+                Timeline(vm, Modifier.fillMaxWidth().height(210.dp))
             }
             if (vm.selected != null && !vm.playing) {
                 Inspector(vm, onEditLook = { sheet = Sheet.LOOK }, modifier = Modifier.width(236.dp).fillMaxHeight())

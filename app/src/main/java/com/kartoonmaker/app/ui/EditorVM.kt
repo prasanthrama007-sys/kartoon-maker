@@ -292,6 +292,51 @@ class EditorVM(app: Application) : AndroidViewModel(app) {
         modifyState { st -> st.angles = src.angles.copyOf(); st.eyes = src.eyes; st.mouth = src.mouth }
     }
 
+    /** Move the playhead by whole frames. */
+    fun step(delta: Int) {
+        stop()
+        frame = (frameInt + delta).coerceIn(0, p.durationFrames).toFloat()
+    }
+
+    /** Insert an empty frame at the playhead: every posed frame of the selected row from here on moves right. */
+    fun insertFrame() = edit {
+        val o = selected ?: return@edit
+        val f = frameInt
+        o.keys.filter { it.frame >= f }.forEach { it.frame += 1 }
+        if (o is CharacterObj) o.lipSync.filter { it.frame >= f }.forEach { it.frame += 1 }
+        val last = o.keys.maxOfOrNull { it.frame } ?: 0
+        if (last > p.durationFrames) p.durationFrames = last
+    }
+
+    /** Remove the frame at the playhead from the selected row; later frames move left. */
+    fun deleteFrame() = edit {
+        val o = selected ?: return@edit
+        val f = frameInt
+        o.keys.removeAll { it.frame == f }
+        o.keys.filter { it.frame > f }.forEach { it.frame -= 1 }
+        if (o is CharacterObj) {
+            o.lipSync.removeAll { it.frame == f }
+            o.lipSync.filter { it.frame > f }.forEach { it.frame -= 1 }
+        }
+    }
+
+    private var frameClipboard: Pair<String, ObjState>? = null
+
+    fun copyFrame() {
+        val o = selected ?: return
+        frameClipboard = o.id to Animator.keyedState(o, frameInt.toFloat())
+        message = "Frame ${frameInt + 1} copied"
+    }
+
+    fun pasteFrame() {
+        val (id, st) = frameClipboard ?: return
+        val o = selected ?: return
+        if (o.id != id && (o is CharacterObj) != (p.objects.firstOrNull { it.id == id } is CharacterObj)) {
+            message = "Paste onto the same kind of object"; return
+        }
+        edit { Animator.upsertKey(o, frameInt, st.copy()) }
+    }
+
     fun keyFrames(): List<Int> = selected?.keys?.map { it.frame } ?: emptyList()
 
     fun jumpKey(next: Boolean) {

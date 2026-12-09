@@ -1,5 +1,6 @@
 package com.kartoonmaker.app.render
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -13,7 +14,7 @@ import com.kartoonmaker.app.model.Mouth
 import com.kartoonmaker.app.model.ObjState
 import com.kartoonmaker.app.model.Rig
 
-/** Draws an original, flat-shaded cartoon puppet from a rig pose. */
+/** Original cartoon puppets built from image parts (cut-out style). */
 object CharacterArt {
 
     private const val INK = 0xFF2A1E2E.toInt()
@@ -23,7 +24,6 @@ object CharacterArt {
     }
     private val rect = RectF()
     private val path = Path()
-    private val joints = Rig.Joints(Rig.COUNT)
 
     fun darken(c: Int, f: Float = 0.72f): Int =
         Color.argb(Color.alpha(c), (Color.red(c) * f).toInt(), (Color.green(c) * f).toInt(), (Color.blue(c) * f).toInt())
@@ -51,59 +51,143 @@ object CharacterArt {
         fill.color = color; rect.set(l, t, r, b); c.drawOval(rect, fill)
     }
 
+
+    // ======================================================================
+    //  Cut-out puppet: every body part is painted once into a bitmap and
+    //  then pinned to its bone and rotated, like paper cut-out animation.
+    // ======================================================================
+
+    /** One image part. (left, top) is where the bitmap's corner sits in the part's own frame. */
+    class Part(val bmp: Bitmap, val left: Float, val top: Float)
+
+    class PartSet(
+        val parts: Array<Part?>,      // indexed by bone (torso, neck, head base, limbs…)
+        val hairBack: Part?,
+        val headTop: Part,
+        val eyes: Map<Eyes, Part>,
+        val mouths: Map<Mouth, Part>,
+    )
+
+    /** Pixels per rig unit inside part bitmaps (characters stay sharp when zoomed). */
+    private const val RES = 4f
+    private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val cache = object : LinkedHashMap<String, PartSet>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, PartSet>?): Boolean = size > 24
+    }
+
+    private fun makePart(l: Float, t: Float, r: Float, b: Float, paint: (Canvas) -> Unit): Part {
+        val w = ((r - l) * RES).toInt().coerceAtLeast(1)
+        val h = ((b - t) * RES).toInt().coerceAtLeast(1)
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.scale(RES, RES)
+        c.translate(-l, -t)
+        paint(c)
+        return Part(bmp, l, t)
+    }
+
+    private fun drawPart(c: Canvas, part: Part?, x: Float, y: Float, angle: Float) {
+        if (part == null) return
+        c.save()
+        c.translate(x, y)
+        c.rotate(angle)
+        c.translate(part.left, part.top)
+        c.scale(1f / RES, 1f / RES)
+        c.drawBitmap(part.bmp, 0f, 0f, bmpPaint)
+        c.restore()
+    }
+
+    fun parts(s: CharacterStyle): PartSet = synchronized(cache) {
+        cache.getOrPut(s.toString()) { buildParts(s) }
+    }
+
+    /** Drop cached images (e.g. after the look of a character changes a lot). */
+    fun clearCache() = synchronized(cache) { cache.clear() }
+
+    private fun buildParts(s: CharacterStyle): PartSet = synchronized(this) {
+        val lens = Rig.lengths(s)
+        val w = s.width
+        val robot = s.kind == BodyKind.ROBOT
+        val arr = arrayOfNulls<Part>(Rig.COUNT)
+        // Limbs are painted lying along +x from the joint (0,0) to the next joint (len,0).
+        fun limbPart(bone: Int, width: Float, color: Int, end: ((Canvas, Float) -> Unit)? = null): Part {
+            val len = lens[bone]
+            val pad = width / 2 + 26f
+            return makePart(-pad, -pad, len + pad, pad) { c ->
+                limb(c, 0f, 0f, len, 0f, width, color)
+                end?.invoke(c, len)
+            }
+        }
+        for (back in listOf(true, false)) {
+            val shade = if (back) 0.85f else 1f
+            val up = if (back) Rig.UARM_B else Rig.UARM_F
+            val lo = if (back) Rig.FARM_B else Rig.FARM_F
+            val skin = darken(if (robot) s.skin else s.skin, shade)
+            arr[up] = limbPart(up, 13f * w, darken(s.shirt, shade))
+            arr[lo] = limbPart(lo, 10f * w, skin) { c, len -> disc(c, len, 0f, 6.5f * w, if (robot) darken(s.shoes, shade) else skin) }
+            val th = if (back) Rig.THIGH_B else Rig.THIGH_F
+            val sh = if (back) Rig.SHIN_B else Rig.SHIN_F
+            val pants = darken(s.pants, shade)
+            arr[th] = limbPart(th, 16f * w, pants)
+            arr[sh] = limbPart(sh, 14f * w, pants) { c, len ->
+                c.save(); c.translate(len, 0f); c.rotate(-90f)
+                oval(c, -9f, -5f, 19f, 7f, darken(s.shoes, shade)); c.restore()
+            }
+        }
+        arr[Rig.NECK] = limbPart(Rig.NECK, if (robot) 7f else 10f, if (robot) darken(s.skin, 0.8f) else s.skin)
+        // Torso is painted upright (head end at -y); drawn rotated by bone angle + 90.
+        val tl = lens[Rig.TORSO]
+        val hw = 18f * w
+        arr[Rig.TORSO] = makePart(-hw - 8f, -tl - 10f, hw + 8f, 16f) { c -> paintTorso(c, s, tl, hw, robot) }
+        // Head layers share the head frame (neck tip at 0,0, top of head at -y).
+        val hairBack = when {
+            robot -> null
+            s.hairStyle == HairStyle.LONG -> makePart(-30f, -52f, 22f, 22f) { c ->
+                fill.color = darken(s.hair, 0.55f); rect.set(-27f, -49f, 18f, 18f); c.drawRoundRect(rect, 18f, 18f, fill)
+                fill.color = s.hair; rect.set(-25.5f, -47.5f, 16.5f, 16.5f); c.drawRoundRect(rect, 17f, 17f, fill)
+            }
+            s.hairStyle == HairStyle.BUN -> makePart(-33f, -57f, -7f, -31f) { c -> disc(c, -20f, -44f, 10f, s.hair) }
+            else -> null
+        }
+        arr[Rig.HEAD] = makePart(-30f, -66f, 30f, 12f) { c -> if (robot) paintRobotBase(c, s) else paintFace(c, s) }
+        val headTop = makePart(-30f, -66f, 38f, 4f) { c -> if (!robot) paintHeadTop(c, s) }
+        val eyes = Eyes.entries.associateWith { e ->
+            makePart(-14f, -42f, 26f, -14f) { c -> if (robot) robotEyes(c, e) else drawEyes(c, e, s) }
+        }
+        val mouths = Mouth.entries.associateWith { m ->
+            makePart(-12f, -22f, 26f, 2f) { c -> if (robot) robotMouth(c, m) else drawMouth(c, m, s) }
+        }
+        PartSet(arr, hairBack, headTop, eyes, mouths)
+    }
+
     fun draw(c: Canvas, st: ObjState, style: CharacterStyle, lens: FloatArray = Rig.lengths(style)) {
-        val j = Rig.solve(st.angles, st.rot, lens, joints)
-        val w = style.width
-        val robot = style.kind == BodyKind.ROBOT
+        val ps = parts(style)
+        val j = Rig.solve(st.angles, st.rot, lens, Rig.Joints(Rig.COUNT))
         c.save()
         c.translate(st.x, st.y)
         c.scale(if (st.flip) -st.scale else st.scale, st.scale)
-
-        // Back arm and leg are a shade darker for depth.
-        drawArm(c, j, Rig.UARM_B, Rig.FARM_B, style, w, back = true)
-        drawLeg(c, j, Rig.THIGH_B, Rig.SHIN_B, style, w, back = true)
-        drawTorso(c, j, style, w, robot)
-        drawLeg(c, j, Rig.THIGH_F, Rig.SHIN_F, style, w, back = false)
-        // Neck
-        limb(c, j.sx[Rig.NECK], j.sy[Rig.NECK], j.ex[Rig.NECK], j.ey[Rig.NECK], if (robot) 7f else 10f,
-            if (robot) darken(style.skin, 0.8f) else style.skin)
-        drawHead(c, j, st, style)
-        drawArm(c, j, Rig.UARM_F, Rig.FARM_F, style, w, back = false)
+        fun bone(b: Int) = drawPart(c, ps.parts[b], j.sx[b], j.sy[b], j.abs[b])
+        // back arm, back leg, torso, front leg, neck, head, front arm
+        bone(Rig.UARM_B); bone(Rig.FARM_B)
+        bone(Rig.THIGH_B); bone(Rig.SHIN_B)
+        drawPart(c, ps.parts[Rig.TORSO], j.sx[Rig.TORSO], j.sy[Rig.TORSO], j.abs[Rig.TORSO] + 90f)
+        bone(Rig.THIGH_F); bone(Rig.SHIN_F)
+        bone(Rig.NECK)
+        val hx = j.ex[Rig.NECK]
+        val hy = j.ey[Rig.NECK]
+        val ha = j.abs[Rig.HEAD] + 90f
+        drawPart(c, ps.hairBack, hx, hy, ha)
+        drawPart(c, ps.parts[Rig.HEAD], hx, hy, ha)
+        drawPart(c, ps.eyes[st.eyes], hx, hy, ha)
+        drawPart(c, ps.mouths[st.mouth], hx, hy, ha)
+        drawPart(c, ps.headTop, hx, hy, ha)
+        bone(Rig.UARM_F); bone(Rig.FARM_F)
         c.restore()
     }
 
-    private fun drawArm(c: Canvas, j: Rig.Joints, up: Int, lo: Int, s: CharacterStyle, w: Float, back: Boolean) {
-        val shade = if (back) 0.85f else 1f
-        val sleeve = darken(s.shirt, shade)
-        val skin = darken(if (s.kind == BodyKind.ROBOT) s.shirt else s.skin, shade)
-        limb(c, j.sx[up], j.sy[up], j.ex[up], j.ey[up], 13f * w, sleeve)
-        limb(c, j.sx[lo], j.sy[lo], j.ex[lo], j.ey[lo], 10f * w, if (s.kind == BodyKind.ROBOT) darken(s.skin, shade) else skin)
-        disc(c, j.ex[lo], j.ey[lo], 6.5f * w, if (s.kind == BodyKind.ROBOT) darken(s.shoes, shade) else skin)
-    }
-
-    private fun drawLeg(c: Canvas, j: Rig.Joints, up: Int, lo: Int, s: CharacterStyle, w: Float, back: Boolean) {
-        val shade = if (back) 0.85f else 1f
-        val pants = darken(s.pants, shade)
-        limb(c, j.sx[up], j.sy[up], j.ex[up], j.ey[up], 16f * w, pants)
-        limb(c, j.sx[lo], j.sy[lo], j.ex[lo], j.ey[lo], 14f * w, pants)
-        // Shoe follows shin direction, toe points forward (+x).
-        c.save()
-        c.translate(j.ex[lo], j.ey[lo])
-        c.rotate(j.abs[lo] - 90f)
-        oval(c, -9f, -5f, 19f, 7f, darken(s.shoes, shade))
-        c.restore()
-    }
-
-    private fun drawTorso(c: Canvas, j: Rig.Joints, s: CharacterStyle, w: Float, robot: Boolean) {
-        val len = j.let { kotlin.math.hypot(it.ex[Rig.TORSO] - it.sx[Rig.TORSO], it.ey[Rig.TORSO] - it.sy[Rig.TORSO]) }
-        c.save()
-        c.translate(j.sx[Rig.TORSO], j.sy[Rig.TORSO])
-        c.rotate(j.abs[Rig.TORSO] + 90f)
-        val hw = 18f * w
-        // hips
+    private fun paintTorso(c: Canvas, s: CharacterStyle, len: Float, hw: Float, robot: Boolean) {
         fill.color = darken(s.pants, 0.55f); rect.set(-hw - 1.5f, -8f, hw + 1.5f, 12f); c.drawRoundRect(rect, 9f, 9f, fill)
         fill.color = s.pants; rect.set(-hw, -6.5f, hw, 10.5f); c.drawRoundRect(rect, 8f, 8f, fill)
-        // body
         val r = if (robot) 5f else 13f
         fill.color = darken(s.shirt, 0.55f); rect.set(-hw - 1.75f, -len - 5.75f, hw + 1.75f, 3.75f); c.drawRoundRect(rect, r, r, fill)
         fill.color = s.shirt; rect.set(-hw, -len - 4f, hw, 2f); c.drawRoundRect(rect, r, r, fill)
@@ -112,39 +196,20 @@ object CharacterArt {
             fill.color = s.hair; c.drawCircle(-hw * 0.25f, -len * 0.52f, 3.5f, fill)
             fill.color = 0xFF4DD0E1.toInt(); c.drawCircle(hw * 0.25f, -len * 0.52f, 3.5f, fill)
         } else {
-            // shirt highlight and collar
             fill.color = lighten(s.shirt, 0.18f); rect.set(-hw * 0.2f, -len - 2f, hw * 0.75f, -len * 0.25f); c.drawRoundRect(rect, 8f, 8f, fill)
             line.color = darken(s.shirt, 0.6f); line.strokeWidth = 2.5f
             c.drawLine(-6f, -len - 3f, 1f, -len + 5f, line)
             c.drawLine(8f, -len - 3f, 1f, -len + 5f, line)
             fill.color = darken(s.pants, 0.6f); rect.set(-hw, -4f, hw, 0f); c.drawRect(rect, fill)
         }
-        c.restore()
     }
 
-    private fun drawHead(c: Canvas, j: Rig.Joints, st: ObjState, s: CharacterStyle) {
-        c.save()
-        c.translate(j.ex[Rig.NECK], j.ey[Rig.NECK])
-        c.rotate(j.abs[Rig.HEAD] + 90f)
-        if (s.kind == BodyKind.ROBOT) {
-            drawRobotHead(c, st, s)
-            c.restore(); return
-        }
-        // Hair behind the head
-        when (s.hairStyle) {
-            HairStyle.LONG -> { fill.color = darken(s.hair, 0.55f); rect.set(-27f, -49f, 18f, 18f); c.drawRoundRect(rect, 18f, 18f, fill)
-                fill.color = s.hair; rect.set(-25.5f, -47.5f, 16.5f, 16.5f); c.drawRoundRect(rect, 17f, 17f, fill) }
-            HairStyle.BUN -> disc(c, -20f, -44f, 10f, s.hair)
-            else -> {}
-        }
-        // Ear + face
+    private fun paintFace(c: Canvas, s: CharacterStyle) {
         disc(c, -6f, -21f, 5.5f, s.skin)
         oval(c, -21f, -47f, 22f, 1f, s.skin)
         fill.color = lighten(s.skin, 0.12f); rect.set(-4f, -42f, 18f, -12f); c.drawOval(rect, fill)
         disc(c, -6f, -21f, 4.5f, s.skin)
-        // cheek blush
         fill.color = Color.argb(60, 255, 90, 90); c.drawCircle(13f, -14f, 4f, fill)
-        // nose
         line.color = darken(s.skin, 0.65f); line.strokeWidth = 2.2f
         c.drawLine(21f, -22f, 23.5f, -16f, line); c.drawLine(23.5f, -16f, 20f, -15f, line)
         if (s.beard) {
@@ -153,15 +218,15 @@ object CharacterArt {
             path.lineTo(19f, -12f); path.quadTo(11f, -6f, 4f, -12f); path.quadTo(-4f, -14f, -12f, -16f); path.close()
             c.drawPath(path, fill)
         }
-        drawEyes(c, st.eyes, s)
-        drawMouth(c, st.mouth, s)
+    }
+
+    private fun paintHeadTop(c: Canvas, s: CharacterStyle) {
         drawHairTop(c, s)
         if (s.glasses) {
             line.color = INK; line.strokeWidth = 2f
             c.drawCircle(4f, -24f, 6.5f, line); c.drawCircle(17f, -24f, 6.5f, line)
-            c.drawLine(10.5f, -25f, 10.5f, -25f, line); c.drawLine(-2.5f, -25f, -8f, -27f, line)
+            c.drawLine(-2.5f, -25f, -8f, -27f, line)
         }
-        c.restore()
     }
 
     private fun drawHairTop(c: Canvas, s: CharacterStyle) {
@@ -260,24 +325,29 @@ object CharacterArt {
         }
     }
 
-    private fun drawRobotHead(c: Canvas, st: ObjState, s: CharacterStyle) {
+    private fun paintRobotBase(c: Canvas, s: CharacterStyle) {
         line.color = darken(s.skin, 0.5f); line.strokeWidth = 3f
         c.drawLine(0f, -46f, 0f, -58f, line)
         disc(c, 0f, -60f, 4.5f, s.hair)
         fill.color = darken(s.skin, 0.55f); rect.set(-23f, -49f, 23f, 2f); c.drawRoundRect(rect, 10f, 10f, fill)
         fill.color = s.skin; rect.set(-21f, -47f, 21f, 0f); c.drawRoundRect(rect, 9f, 9f, fill)
         fill.color = 0xFF263238.toInt(); rect.set(-14f, -37f, 21f, -17f); c.drawRoundRect(rect, 6f, 6f, fill)
+    }
+
+    private fun robotEyes(c: Canvas, e: Eyes) {
         val glow = 0xFF4DD0E1.toInt()
         for (x in floatArrayOf(-4f, 11f)) {
-            when (st.eyes) {
+            when (e) {
                 Eyes.BLINK -> { fill.color = glow; rect.set(x - 4f, -27f, x + 4f, -25f); c.drawRect(rect, fill) }
                 Eyes.HAPPY -> { line.color = glow; line.strokeWidth = 2.5f; rect.set(x - 4f, -30f, x + 4f, -22f); c.drawArc(rect, 200f, 140f, false, line) }
                 Eyes.ANGRY -> { fill.color = 0xFFFF5252.toInt(); c.drawCircle(x, -27f, 4f, fill) }
-                else -> { fill.color = glow; c.drawCircle(x + if (st.eyes == Eyes.LOOK_LEFT) -1.5f else 0f, -27f, if (st.eyes == Eyes.SURPRISED) 5f else 4f, fill) }
+                else -> { fill.color = glow; c.drawCircle(x + if (e == Eyes.LOOK_LEFT) -1.5f else 0f, -27f, if (e == Eyes.SURPRISED) 5f else 4f, fill) }
             }
         }
-        // speaker grill mouth – bar height follows the mouth shape
-        val open = when (st.mouth) { Mouth.A, Mouth.GRIN -> 5f; Mouth.O -> 4f; Mouth.E -> 2.5f; else -> 1f }
+    }
+
+    private fun robotMouth(c: Canvas, m: Mouth) {
+        val open = when (m) { Mouth.A, Mouth.GRIN -> 5f; Mouth.O -> 4f; Mouth.E -> 2.5f; else -> 1f }
         fill.color = 0xFF263238.toInt()
         for (i in 0 until 5) {
             val x = -6f + i * 5f

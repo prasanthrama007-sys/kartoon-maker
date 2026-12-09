@@ -7,10 +7,13 @@ automatic lip-sync, move the camera, and export an MP4.
 All characters, props, backgrounds and the icon are original artwork drawn in code.
 
 ## Features
-- **Rigged characters** – 11-bone puppets. Drag orange handles (hands/feet, inverse kinematics),
+- **Cut-out image puppets** – every body part, eye set and mouth shape is a bitmap image pinned to an
+  11-bone skeleton and rotated at the joints. Drag orange handles (hands/feet, inverse kinematics),
   blue handles (elbows, knees, chest, head) or the green hip handle.
-- **Keyframe timeline** – any change saves a key at the playhead; tweening with ease / linear / step,
-  drag keys to retime, jump between keys, copy/paste poses, pose presets and an auto-walk cycle.
+- **Frame-by-frame timeline** – a row for the camera, every character/prop and every audio clip, with one
+  cell per frame. Tap a cell to go to that frame, pose it, and the app tweens between posed frames
+  (ease / linear / hold). Step one frame at a time, drag posed frames to retime, insert/delete frames,
+  copy/paste frames, pose presets and an auto-walk cycle.
 - **Faces** – 7 eye and 8 mouth shapes, automatic blinking.
 - **Scenes** – 8 built-in backgrounds, plain colour, green screen or your own photo; 14 props
   including speech bubbles and sign boards; layers, flip, scale, rotate.
